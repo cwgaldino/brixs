@@ -23,6 +23,11 @@ from matplotlib import colormaps
 import matplotlib.pyplot as plt
 from cycler import cycler
 
+try:
+    import ipywidgets as widgets
+except ImportError:
+    pass
+
 # %% -------------------------- operating system ------------------------- %% #
 import platform
 import os
