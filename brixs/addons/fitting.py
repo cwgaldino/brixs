@@ -171,8 +171,9 @@ def fit_peak(x, y, guess_c=None, guess_A=None, guess_w=None, guess_offset=0, fix
         #     :width: 600
         #     :align: center
 
-    start = x[0]
-    stop = x[-1]
+    start = np.min(x)
+    stop = np.max(x)
+
 
     if guess_A is None:
         guess_A = max(y)
@@ -180,10 +181,12 @@ def fit_peak(x, y, guess_c=None, guess_A=None, guess_w=None, guess_offset=0, fix
     if guess_c is None:
         guess_c = x[_index(y, guess_A)]
 
+    # if guess_w is None:
+    #     guess_w = 0.1*guess_c
     if guess_w is None:
-        guess_w = 0.1*guess_c
+        guess_w = np.abs(0.1 * (stop - start))
 
-    if fixed_m == False and type(fixed_m)==bool:  # variable m
+    if fixed_m is False:  # variable m
         if asymmetry:
             p0 = [guess_A, guess_c, guess_w, 0.5, guess_w, 0.5, guess_offset]
             def function2fit(x, A, c, w1, m1, w2, m2, offset):
@@ -198,7 +201,6 @@ def fit_peak(x, y, guess_c=None, guess_A=None, guess_w=None, guess_offset=0, fix
                 return _voigt_fwhm(x, A, c, w, m) + offset
             bounds=[[-np.inf, start,   0,    0, -np.inf],
                     [ np.inf, stop,  np.inf, 1,  np.inf]]
-
     else:
         if fixed_m > 1:
             fixed_m = 1
@@ -218,6 +220,9 @@ def fit_peak(x, y, guess_c=None, guess_A=None, guess_w=None, guess_offset=0, fix
                 return _voigt_fwhm(x, A, c, w, fixed_m) + offset
             bounds=[[-np.inf, start,   0,   -np.inf],
                     [ np.inf, stop,  np.inf, np.inf]]
+
+    # print(f'Initial guess: {p0}')
+    # print(f'Bounds: {bounds}')
 
     # Fit data
     popt, pcov = curve_fit(function2fit, x, y, p0,  # sigma = sigma,
@@ -241,10 +246,10 @@ def fit_peak(x, y, guess_c=None, guess_A=None, guess_w=None, guess_offset=0, fix
         else:
             popt = {'amp': popt[0], 'c': popt[1], 'fwhm': popt[2], 'offset': popt[3]}
 
-    return {'fit':arr100, 'popt':popt, 'sigma':err, 'model':lambda x: function2fit(x, *popt)}
+    return {'fit':arr100, 'popt':popt, 'sigma':err, 'model':lambda x: function2fit(x, *popt.values())}
 
 # %% ====================== Spectrum peak fitting ========================= %% #
-def _fit_peak(self, guess_c=None, guess_A=None, guess_w=None, guess_offset=0, fixed_m=False, asymmetry=False, moving_average_window=1, limits=None):     
+def _fit_peak(self, guess_c=None, guess_A=None, guess_w=None, guess_offset=0, fixed_m=0, asymmetry=False, moving_average_window=1, limits=None):     
     r"""Simple peak fit function. Data is fitted with a pseudo-voigt curve.
 
     .. math:: y(x) = A \left[ m \frac{w^2}{w^2 + (x-c)^2}   + (1-m) e^{-\frac{4 \ln(2) (x-c)^2}{w^2}} \right]
@@ -317,28 +322,28 @@ def _fit_peak(self, guess_c=None, guess_A=None, guess_w=None, guess_offset=0, fi
         y = br.moving_average(y0, moving_average_window)
 
     # guess amp and c
-    amp = max(y)
-    c = x[np.argmax(y)]
+    # amp = max(y)
+    # c = x[np.argmax(y)]
 
-    # guess fwhm
-    try:
-        w1 = x[np.argmax(y)] - x[:np.argmax(y)][::-1][_index(y[:np.argmax(y)][::-1], max(y)/2)]
-    except ValueError:
-        w1 = x[np.argmax(y):][_index(y[np.argmax(y):], max(y)/2)] - x[np.argmax(y)]
-    try:
-        w2 = x[np.argmax(y):][_index(y[np.argmax(y):], max(y)/2)] - x[np.argmax(y)]
-    except ValueError:
-        w2 = x[np.argmax(y)] - x[:np.argmax(y)][::-1][_index(y[:np.argmax(y)][::-1], max(y)/2)]
-    w = w1 + w2
+    # # guess fwhm
+    # try:
+    #     w1 = x[np.argmax(y)] - x[:np.argmax(y)][::-1][_index(y[:np.argmax(y)][::-1], max(y)/2)]
+    # except ValueError:
+    #     w1 = x[np.argmax(y):][_index(y[np.argmax(y):], max(y)/2)] - x[np.argmax(y)]
+    # try:
+    #     w2 = x[np.argmax(y):][_index(y[np.argmax(y):], max(y)/2)] - x[np.argmax(y)]
+    # except ValueError:
+    #     w2 = x[np.argmax(y)] - x[:np.argmax(y)][::-1][_index(y[:np.argmax(y)][::-1], max(y)/2)]
+    # w = w1 + w2
 
-    # x, y = derivative(moving_average(self.x, 10), moving_average(self.y, 10))
-    # w = np.abs(x[np.argmin(y)] - x[np.argmax(y)])
-    if w == 0:
-        w = 0.1*(max(self.x)-min(self.x))
+    # # x, y = derivative(moving_average(self.x, 10), moving_average(self.y, 10))
+    # # w = np.abs(x[np.argmin(y)] - x[np.argmax(y)])
+    # if w == 0:
+    #     w = np.abs(0.1*(max(self.x)-min(self.x)))
 
-    result = fit_peak(x, y, guess_c=c, guess_A=amp, guess_w=w, guess_offset=0, fixed_m=fixed_m, asymmetry=asymmetry)
+    result = fit_peak(x, y, guess_c=guess_c, guess_A=guess_A, guess_w=guess_w, guess_offset=guess_offset, fixed_m=fixed_m, asymmetry=asymmetry)
     s = br.Spectrum(x=result['fit'][:, 0], y=result['fit'][:, 1])
-    s.copy_attrs_from(self)
+    s = s.copy_attrs_from(self)
     return {'fit':s, 'popt':result['popt'], 'sigma':result['sigma'], 'model':result['model']}
 br.Spectrum.fit_peak = _fit_peak
 
