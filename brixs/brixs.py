@@ -153,6 +153,7 @@ copy()
 
 # %% ------------------------- Standard Imports -------------------------- %% #
 import matplotlib.pyplot as plt
+from matplotlib.colors import Normalize
 from pathlib import Path
 import numpy as np
 import warnings
@@ -6348,7 +6349,7 @@ class Spectra(_BrixsObject, metaclass=_Meta):
 
         return temp
 
-    def manual_align(self, vlines=[], hlines=[], step='auto'):
+    def manual_align(self, vlines=[], hlines=[], step='auto', autoscale_y=True):
         """Interactively align spectra by applying horizontal shifts.
 
         Opens a matplotlib window that allows the user to browse through the
@@ -6380,6 +6381,9 @@ class Spectra(_BrixsObject, metaclass=_Meta):
                 spectrum left or right. If ``'auto'``, the shift step is set to
                 one-tenth of the average x-spacing of the current spectrum.
                 Default is ``'auto'``.
+            autoscale_y (bool, optional): If ``True``, the y-axis limits are
+                automatically adjusted to fit the current spectrum. If ``False``,
+                the y-axis limits remain fixed. Default is ``True``.
 
         Returns:
             Spectra: Copy of the original spectra collection. The returned object
@@ -6394,6 +6398,16 @@ class Spectra(_BrixsObject, metaclass=_Meta):
         title = ax.text(0.42, 1.01, '', transform=ax.transAxes, ha='left', va='bottom')
         line, = ax.plot(ss[0].x, ss[0].y, color="black", marker="o")
 
+        # changes behavior of the home button to reset the axes limits to the current spectrum
+        toolbar = fig.canvas.toolbar
+        if toolbar is not None:
+            def home(*args):
+                ax.relim()
+                ax.autoscale()
+                fig.canvas.draw_idle()
+
+            toolbar.home = home
+
         # lines
         figmanip.axvlines(vlines, ls='--')
         figmanip.axhlines(hlines, ls='--')
@@ -6405,6 +6419,22 @@ class Spectra(_BrixsObject, metaclass=_Meta):
             line.set_ydata(ss[idx].y)
             ax.relim()
             ax.autoscale_view()
+
+            if autoscale_y:
+                xlim = ax.get_xlim()
+
+                x = ss[idx].x
+                y = ss[idx].y
+
+                mask = (x >= min(xlim)) & (x <= max(xlim))
+
+                if np.any(mask):
+                    ymin = np.min(y[mask])
+                    ymax = np.max(y[mask])
+                    margin = 0.05 * (ymax - ymin)
+
+                    ax.set_ylim(ymin - margin, ymax + margin)
+
             title.set_text(f"{idx}/{len(ss) - 1}: shift={ss[idx].shift}")
             fig.canvas.draw_idle()
 
@@ -10309,12 +10339,13 @@ class Image(_BrixsObject, metaclass=_Meta):
         ##########
         if 'cmap' not in kwargs:
             kwargs['cmap'] = 'jet'
-        if 'vmin' not in kwargs or 'vmax' not in kwargs:
-            vmin, vmax = self._calculated_vmin_vmax()
-            if 'vmin' not in kwargs:
-                kwargs['vmin'] = vmin
-            if 'vmax' not in kwargs:
-                kwargs['vmax'] = vmax
+        if 'norm' not in kwargs:
+            if 'vmin' not in kwargs or 'vmax' not in kwargs:
+                vmin, vmax = self._calculated_vmin_vmax()
+                if 'vmin' not in kwargs:
+                    kwargs['vmin'] = vmin
+                if 'vmax' not in kwargs:
+                    kwargs['vmax'] = vmax
 
         ####################
         # colorbar divider #
@@ -10474,12 +10505,13 @@ class Image(_BrixsObject, metaclass=_Meta):
             kwargs['aspect'] = 'auto'
         if 'interpolation' not in kwargs:
             kwargs['interpolation'] = 'none'
-        if 'vmin' not in kwargs or 'vmax' not in kwargs:
-            vmin, vmax = self._calculated_vmin_vmax()
-            if 'vmin' not in kwargs:
-                kwargs['vmin'] = vmin
-            if 'vmax' not in kwargs:
-                kwargs['vmax'] = vmax
+        if 'norm' not in kwargs:
+            if 'vmin' not in kwargs or 'vmax' not in kwargs:
+                vmin, vmax = self._calculated_vmin_vmax()
+                if 'vmin' not in kwargs:
+                    kwargs['vmin'] = vmin
+                if 'vmax' not in kwargs:
+                    kwargs['vmax'] = vmax
 
         ####################
         # colorbar divider #
@@ -10580,12 +10612,13 @@ class Image(_BrixsObject, metaclass=_Meta):
         kwargs.setdefault('cmap', 'jet')
         kwargs.setdefault('aspect', 'auto')
         kwargs.setdefault('interpolation', 'none')
-        if 'vmin' not in kwargs or 'vmax' not in kwargs:
-            vmin, vmax = self._calculated_vmin_vmax()
-            if 'vmin' not in kwargs:
-                kwargs['vmin'] = vmin
-            if 'vmax' not in kwargs:
-                kwargs['vmax'] = vmax
+        if 'norm' not in kwargs:
+            if 'vmin' not in kwargs or 'vmax' not in kwargs:
+                vmin, vmax = self._calculated_vmin_vmax()
+                if 'vmin' not in kwargs:
+                    kwargs['vmin'] = vmin
+                if 'vmax' not in kwargs:
+                    kwargs['vmax'] = vmax
 
         ######################
         # check monotonicity #
@@ -10720,19 +10753,22 @@ class Image(_BrixsObject, metaclass=_Meta):
         # plt.suptitle("Manual vertical shift plot.")
         axes[0].set_title("Click on this image to add points (click on a point to remove it)")
         axes[1].set_title("Corrected image")
-        
-        im.plot(ax=axes[0], vmin=vmin, vmax=vmax, cmap=cmap)
-        lines = {0: None, 1: None, 2: None}
-        lines[0] = axes[0].plot([im.x_centers[0], im.x_centers[-1]], [im.y_centers[0], im.y_centers[0]], color=color)[0]
-        lines[0].set_visible(False)
-        lines[1] = im.plot(ax=axes[1], vmin=vmin, vmax=vmax, cmap=cmap)
-        lines[2] = axes[1].plot([im.x_centers[0], im.x_centers[-1]], [im.y_centers[0], im.y_centers[0]], color=color)[0]
-        lines[2].set_visible(False)
+
+        norm = Normalize(vmin=vmin, vmax=vmax)
+        lines = {0: None, 1: None, 2: None, 3: None}
+        lines[0] = im.plot(ax=axes[0], norm=norm, cmap=cmap)
+        lines[1] = axes[0].plot([im.x_centers[0], im.x_centers[-1]], [im.y_centers[0], im.y_centers[0]], color=color)[0]
+        lines[1].set_visible(False)
+        lines[2] = im.plot(ax=axes[1], norm=norm, cmap=cmap)
+        lines[3] = axes[1].plot([im.x_centers[0], im.x_centers[-1]], [im.y_centers[0], im.y_centers[0]], color=color)[0]
+        lines[3].set_visible(False)
+
+        # Colorbar
+        cbar = fig.colorbar(lines[2], ax=axes, label='Intensity')
 
         # click events
         press_event = {"x": None, "y": None}
         curve       = {"x": [], "y": [], "artists": []}
-        
         def on_press(event):
             if event.inaxes == axes[0]:
                 press_event["x"] = event.x
@@ -10740,6 +10776,8 @@ class Image(_BrixsObject, metaclass=_Meta):
         def on_release(event):
             # ignore clicks outside image
             if event.inaxes != axes[0]:
+                press_event["x"] = None
+                press_event["y"] = None
                 return  
                 
             # ignore if no press recorded
@@ -10789,30 +10827,32 @@ class Image(_BrixsObject, metaclass=_Meta):
                 x = np.linspace(im.x_centers[0], im.x_centers[-1], 2000)
                 y = fit['model'](x)
 
-                lines[0].set_visible(True)
-                lines[0].set_data(x, y)
+                lines[1].set_visible(True)
+                lines[1].set_data(x, y)
 
                 # correct curvature
                 final['p'] = -fit['popt']
                 final['p'][-1] += value
-                final['shift'] = np.polyval(final['p'], final['im'].x_centers)
+                final['shift'] = np.polyval(final['p'], im.x_centers)
                 # temp = final['shift'] - final['shift'][0]
                 # im2 = im.expand(
                 final['im'] = im.set_vertical_shift_via_polyval(p=final['p'], expand=True)
-                lines[1].remove()
-                lines[1] = final['im'].plot(ax=axes[1], vmin=vmin, vmax=vmax, cmap=cmap)
-                lines[2].set_data([im.x_centers[0], im.x_centers[-1]], [value, value])
-                lines[2].set_visible(True)
+                lines[2].remove()
+                lines[2] = final['im'].plot(ax=axes[1], norm=norm, cmap=cmap)
+                cbar.update_normal(lines[2])
+                lines[3].set_data([im.x_centers[0], im.x_centers[-1]], [value, value])
+                lines[3].set_visible(True)
             else:
                 final['p'] = 0
                 final['shift'] = [0 for _ in range(len(im.x_centers))]
                 final['im'] = im
-                lines[0].set_data([im.x_centers[0], im.x_centers[-1]], [im.y_centers[0], im.y_centers[0]])
-                lines[0].set_visible(False)
-                lines[1].remove()
-                lines[1] = final['im'].plot(ax=axes[1], vmin=vmin, vmax=vmax, cmap=cmap)
-                lines[2].set_data([im.x_centers[0], im.x_centers[-1]], [im.y_centers[0], im.y_centers[0]])
-                lines[2].set_visible(False)
+                lines[1].set_data([im.x_centers[0], im.x_centers[-1]], [im.y_centers[0], im.y_centers[0]])
+                lines[1].set_visible(False)
+                lines[2].remove()
+                lines[2] = final['im'].plot(ax=axes[1], norm=norm, cmap=cmap)
+                cbar.update_normal(lines[2])
+                lines[3].set_data([im.x_centers[0], im.x_centers[-1]], [im.y_centers[0], im.y_centers[0]])
+                lines[3].set_visible(False)
             _ = fig.canvas.draw_idle()
             
         # Connect event
@@ -10864,19 +10904,22 @@ class Image(_BrixsObject, metaclass=_Meta):
         plt.suptitle(f"Manual horizontal shift plot (minimum required number of points = {polyorder+1})")
         axes[0].set_title("Click on this image to add points (click on a point to remove it)")
         axes[1].set_title("Corrected image")
-        
-        im.plot(ax=axes[0], vmin=vmin, vmax=vmax, cmap=cmap)
-        lines = {0: None, 1: None, 2: None}
-        lines[0] = axes[0].plot([im.x_centers[0], im.x_centers[0]], [im.y_centers[0], im.y_centers[-1]], color=color)[0]
-        lines[0].set_visible(False)
-        lines[1] = im.plot(ax=axes[1], vmin=vmin, vmax=vmax, cmap=cmap)
-        lines[2] = axes[1].plot([im.x_centers[0], im.x_centers[0]], [im.y_centers[0], im.y_centers[-1]], color=color)[0]
-        lines[2].set_visible(False)
+
+        norm = Normalize(vmin=vmin, vmax=vmax)
+        lines = {0: None, 1: None, 2: None, 3: None}
+        lines[0] = im.plot(ax=axes[0], norm=norm, cmap=cmap)
+        lines[1] = axes[0].plot([im.x_centers[0], im.x_centers[0]], [im.y_centers[0], im.y_centers[-1]], color=color)[0]
+        lines[1].set_visible(False)
+        lines[2] = im.plot(ax=axes[1], norm=norm, cmap=cmap)
+        lines[3] = axes[1].plot([im.x_centers[0], im.x_centers[0]], [im.y_centers[0], im.y_centers[-1]], color=color)[0]
+        lines[3].set_visible(False)
+
+        # Colorbar
+        cbar = fig.colorbar(lines[2], ax=axes, label='Intensity')
 
         # click events
         press_event = {"x": None, "y": None}
         curve       = {"x": [], "y": [], "artists": []}
-        
         def on_press(event):
             if event.inaxes == axes[0]:
                 press_event["x"] = event.x
@@ -10884,6 +10927,8 @@ class Image(_BrixsObject, metaclass=_Meta):
         def on_release(event):
             # ignore clicks outside image
             if event.inaxes != axes[0]:
+                press_event["x"] = None
+                press_event["y"] = None
                 return  
                 
             # ignore if no press recorded
@@ -10933,28 +10978,31 @@ class Image(_BrixsObject, metaclass=_Meta):
                 y = np.linspace(im.y_centers[0], im.y_centers[-1], 2000)
                 x = fit['model'](y)
 
-                lines[0].set_visible(True)
-                lines[0].set_data(x, y)
+                lines[1].set_visible(True)
+                lines[1].set_data(x, y)
 
                 # correct curvature
                 final['p'] = -fit['popt']
                 final['p'][-1] += value
-                final['shift'] = np.polyval(final['p'], final['im'].y_centers)
+                final['shift'] = np.polyval(final['p'], im.y_centers)
                 final['im'] = im.set_horizontal_shift_via_polyval(p=final['p'], expand=True)
-                lines[1].remove()
-                lines[1] = final['im'].plot(ax=axes[1], vmin=vmin, vmax=vmax, cmap=cmap)
-                lines[2].set_data([value, value], [im.y_centers[0], im.y_centers[-1]])
-                lines[2].set_visible(True)
+                lines[2].remove()
+                lines[2] = final['im'].plot(ax=axes[1], norm=norm, cmap=cmap)
+                cbar.update_normal(lines[2])
+                lines[3].set_data([value, value], [im.y_centers[0], im.y_centers[-1]])
+                lines[3].set_visible(True)
             else:
                 final['p'] = 0
                 final['shift'] = [0 for _ in range(len(im.x_centers))]
                 final['im'] = im
-                lines[0].set_data([im.x_centers[0], im.x_centers[0]], [im.y_centers[0], im.y_centers[-1]])
-                lines[0].set_visible(False)
-                lines[1].remove()
-                lines[1] = final['im'].plot(ax=axes[1], vmin=vmin, vmax=vmax, cmap=cmap)
-                lines[2].set_data([im.x_centers[0], im.x_centers[0]], [im.y_centers[0], im.y_centers[-1]])
-                lines[2].set_visible(False)
+                lines[1].set_data([im.x_centers[0], im.x_centers[0]], [im.y_centers[0], im.y_centers[-1]])
+                lines[1].set_visible(False)
+                lines[2].remove()
+                lines[2] = final['im'].plot(ax=axes[1], norm=norm, cmap=cmap)
+                cbar.update_normal(lines[2])
+                # lines[2].callbacks.connect('changed', sync_clim)
+                lines[3].set_data([im.x_centers[0], im.x_centers[0]], [im.y_centers[0], im.y_centers[-1]])
+                lines[3].set_visible(False)
             _ = fig.canvas.draw_idle()
             
         # Connect event
